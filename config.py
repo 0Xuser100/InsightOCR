@@ -23,13 +23,13 @@ class Settings:
         "ocr": {
             "primary": "Qwen/Qwen2.5-VL-72B-Instruct:nebius",
             "fallback": "Qwen/Qwen2.5-VL-7B-Instruct:hyperbolic",
-            "temperature": 0.1,
+            "temperature": 0,
             "max_tokens": 4000
         },
         "analysis": {
             "primary": "gpt-4o-mini",
             "fallback": "gpt-3.5-turbo",
-            "temperature": 0.3,
+            "temperature": 0,
             "max_tokens": 2000
         }
     }
