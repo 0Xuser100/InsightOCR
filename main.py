@@ -94,49 +94,36 @@ class TextAnalyzer:
     def __init__(self):
         self.client = OpenAI(api_key=Config.OPENAI_TOKEN)
     
-    def analyze_text(self, ocr_text: str, analysis_language: str = "arabic") -> Dict[str, Any]:
-        """Analyze extracted text and return structured insights."""
+    def analyze_text(self, ocr_text: str, analysis_language: str = "arabic") -> str:
+        """Analyze extracted text and return conversational insights."""
         try:
-            language_instruction = f"Please provide your analysis in {analysis_language}." if analysis_language else ""
+            language_instruction = f"Please respond in {analysis_language}." if analysis_language else ""
             
             prompt = f"""
             {language_instruction}
-            You are an expert assistant. The following is text extracted via OCR from an image.
-            Please analyze it carefully and return a structured JSON output that includes:
+            You are an expert assistant analyzing text extracted from an image. Provide direct, conversational insights like ChatGPT would - no headers, no sections, just natural flowing analysis.
             
-            1. "summary": A concise summary of the content
-            2. "key_insights": List of critical insights, risks, or anomalies
-            3. "topics": Detected topics or categories
-            4. "language_info": {{
-                "detected_language": "The language of the text",
-                "tone": "The tone/style of writing"
-            }}
-            5. "recommendations": Any actionable recommendations based on the content
-            6. "confidence": Your confidence level in the analysis (high/medium/low)
+            Analyze this text and provide insights about:
+            - What this document is about and its purpose
+            - Key points, findings, or important information
+            - Any notable patterns, details, or anomalies
+            - Actionable recommendations or next steps if relevant
             
-            Return ONLY valid JSON, no additional text.
+            Be conversational, insightful, and direct. Don't use section headers or bullet points - just write naturally as if explaining to a friend.
             
-            OCR TEXT:
+            TEXT TO ANALYZE:
             {ocr_text}
             """
             
             response = self.client.chat.completions.create(
                 model=Config.OPENAI_MODEL,
                 messages=[{"role": "user", "content": prompt}],
-                temperature=0.3,
-                response_format={"type": "json_object"}  # Ensure JSON response
+                temperature=0.4
             )
             
             analysis = response.choices[0].message.content.strip()
-            
-            # Parse JSON response
-            try:
-                parsed_analysis = json.loads(analysis)
-                logger.info("Successfully analyzed text")
-                return parsed_analysis
-            except json.JSONDecodeError:
-                logger.warning("Failed to parse JSON response, returning as text")
-                return {"analysis": analysis}
+            logger.info("Successfully analyzed text")
+            return analysis
                 
         except Exception as e:
             logger.error(f"Error in text analysis: {str(e)}")
@@ -200,8 +187,7 @@ class InsightOCR:
         self,
         image: Image.Image,
         language_hint: str = "",
-        analysis_language: str = "arabic",
-        save_output: bool = True
+        analysis_language: str = "arabic"
     ) -> Dict[str, Any]:
         """Process image through OCR and analysis pipeline."""
         
@@ -210,7 +196,7 @@ class InsightOCR:
             "timestamp": start_time.isoformat(),
             "status": "processing",
             "ocr_text": "",
-            "analysis": {},
+            "analysis": "",
             "error": None,
             "processing_time": 0
         }
@@ -243,10 +229,6 @@ class InsightOCR:
             result["processing_time"] = (end_time - start_time).total_seconds()
             result["status"] = "success"
             
-            # Save output if requested
-            if save_output:
-                self._save_output(result)
-            
             # Add to history
             self.processing_history.append({
                 "timestamp": result["timestamp"],
@@ -264,62 +246,17 @@ class InsightOCR:
             result["processing_time"] = (datetime.now() - start_time).total_seconds()
             return result
     
-    def _save_output(self, result: Dict[str, Any]) -> str:
-        """Save processing result to file."""
-        try:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            output_file = Config.OUTPUT_DIR / f"ocr_analysis_{timestamp}.json"
-            
-            with open(output_file, "w", encoding="utf-8") as f:
-                json.dump(result, f, ensure_ascii=False, indent=2)
-            
-            logger.info(f"Output saved to {output_file}")
-            return str(output_file)
-            
-        except Exception as e:
-            logger.error(f"Failed to save output: {str(e)}")
-            return ""
     
     def format_output(self, result: Dict[str, Any]) -> str:
         """Format result for display."""
         if result["status"] == "error":
-            return f"❌ Error: {result['error']}"
+            return f"❌ **Error:** {result['error']}"
         
         if result["status"] == "warning":
-            return f"⚠️ Warning: {result['error']}"
+            return f"⚠️ **Warning:** {result['error']}"
         
-        output_parts = []
-        
-        # OCR Text
-        output_parts.append("📝 **EXTRACTED TEXT**")
-        output_parts.append("-" * 50)
-        output_parts.append(result["ocr_text"])
-        output_parts.append("")
-        
-        # Analysis
-        output_parts.append("🔍 **ANALYSIS**")
-        output_parts.append("-" * 50)
-        
-        if isinstance(result["analysis"], dict):
-            for key, value in result["analysis"].items():
-                if isinstance(value, list):
-                    output_parts.append(f"**{key.replace('_', ' ').title()}:**")
-                    for item in value:
-                        output_parts.append(f"  • {item}")
-                elif isinstance(value, dict):
-                    output_parts.append(f"**{key.replace('_', ' ').title()}:**")
-                    for k, v in value.items():
-                        output_parts.append(f"  • {k}: {v}")
-                else:
-                    output_parts.append(f"**{key.replace('_', ' ').title()}:** {value}")
-                output_parts.append("")
-        else:
-            output_parts.append(str(result["analysis"]))
-        
-        # Processing info
-        output_parts.append(f"⏱️ Processing time: {result['processing_time']:.2f} seconds")
-        
-        return "\n".join(output_parts)
+        # Return only the analysis directly
+        return result["analysis"]
 
 def create_gradio_interface():
     """Create and configure Gradio interface."""
@@ -327,7 +264,7 @@ def create_gradio_interface():
     # Initialize the main processor
     processor = InsightOCR()
     
-    def process_wrapper(image, language_hint, analysis_language, save_output):
+    def process_wrapper(image, language_hint, analysis_language):
         """Wrapper function for Gradio interface."""
         if image is None:
             return "Please upload an image to process."
@@ -335,8 +272,7 @@ def create_gradio_interface():
         result = processor.process_image(
             image,
             language_hint=language_hint,
-            analysis_language=analysis_language,
-            save_output=save_output
+            analysis_language=analysis_language
         )
         
         return processor.format_output(result)
@@ -375,20 +311,15 @@ def create_gradio_interface():
                         value="arabic",
                         label="Analysis Output Language"
                     )
-                    
-                    save_output = gr.Checkbox(
-                        label="Save output to file",
-                        value=True
-                    )
                 
                 process_btn = gr.Button("🚀 Process Image", variant="primary")
                 
                 gr.Examples(
                     examples=[
-                        ["examples/arabic_text.jpg", "Arabic", "arabic", True],
-                        ["examples/english_doc.png", "English", "english", True],
+                        ["examples/arabic_text.jpg", "Arabic", "arabic"],
+                        ["examples/english_doc.png", "English", "english"],
                     ],
-                    inputs=[image_input, language_hint, analysis_language, save_output],
+                    inputs=[image_input, language_hint, analysis_language],
                     label="Example Images"
                 )
             
@@ -403,14 +334,14 @@ def create_gradio_interface():
         # Event handlers
         process_btn.click(
             fn=process_wrapper,
-            inputs=[image_input, language_hint, analysis_language, save_output],
+            inputs=[image_input, language_hint, analysis_language],
             outputs=output_text
         )
         
         # Footer
         gr.Markdown("""
         ---
-        **Note:** Your API keys are kept secure and are never transmitted beyond this application.
+        **Note:** Get instant conversational analysis - no files saved, direct insights like ChatGPT!
         
         **Supported formats:** JPG, PNG, GIF, BMP, WebP
         """)
