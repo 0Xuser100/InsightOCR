@@ -28,7 +28,7 @@ def extract_text_with_qwen(base64_image: str) -> str:
     )
 
     response = client_qwen.chat.completions.create(
-        model="Qwen/Qwen2.5-VL-7B-Instruct:hyperbolic",
+        model="Qwen/Qwen2.5-VL-72B-Instruct:nebius",
         messages=[
             {
                 "role": "user",
